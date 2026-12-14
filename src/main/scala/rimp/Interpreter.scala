@@ -18,6 +18,13 @@ class Interpreter extends Parser {
   type Env = Map[String, Any]
 
   /**
+   * Called after every executed assignment or skip with the statement and the
+   * resulting environment. Used by tools that record the execution, such as
+   * the web playground. Does nothing by default.
+   */
+  var stepListener: (Stmt, Env) => Unit = (_, _) => ()
+
+  /**
    * Evaluates an arithmetic expression in the given environment.
    *
    * @param a The arithmetic expression to evaluate.
@@ -53,6 +60,8 @@ class Interpreter extends Parser {
     case Bop(">=", a1, a2) => eval_aexp(a1, env) >= eval_aexp(a2, env)
     case Bop("<=", a1, a2) => eval_aexp(a1, env) <= eval_aexp(a2, env)
     case Not(b) => !eval_bexp(b, env)
+    case And(b1, b2) => eval_bexp(b1, env) && eval_bexp(b2, env)
+    case Or(b1, b2) => eval_bexp(b1, env) || eval_bexp(b2, env)
   }
 
   /**
@@ -64,7 +73,16 @@ class Interpreter extends Parser {
    * @param printSteps if true, prints each step of the evaluation process to the console
    * @return the updated environment after executing the statement
    */
-  def eval_stmt(s: Stmt, env: Env, printSteps: Boolean = false): Env =
+  def eval_stmt(s: Stmt, env: Env, printSteps: Boolean = false): Env = {
+    val out = eval_stmt_inner(s, env, printSteps)
+    s match {
+      case _: If | _: While =>
+      case _ => stepListener(s, out)
+    }
+    out
+  }
+
+  private def eval_stmt_inner(s: Stmt, env: Env, printSteps: Boolean): Env =
     s match {
       case Skip =>
         if(printSteps) println(env2string(env))
@@ -105,14 +123,15 @@ class Interpreter extends Parser {
           out
         }
 
-      case While(b, bl, ob, counterID) =>
-        if (eval_bexp(b, env)) {
-            eval_stmt(While(b, bl, ob, counterID), eval_bl(bl, env, printSteps), printSteps)
+      case While(b, bl, _, _) =>
+        // Iterate instead of recursing so that long-running loops
+        // do not overflow the call stack.
+        var current = env
+        while (eval_bexp(b, current)) {
+          current = eval_bl(bl, current, printSteps)
         }
-        else {
-          if(printSteps) println(env2string(env))
-          env
-        }
+        if(printSteps) println(env2string(current))
+        current
 
       case RevAssign(x, _) =>
         val old_stack = env(x).asInstanceOf[RVar]
@@ -148,11 +167,8 @@ class Interpreter extends Parser {
    * @param printSteps Whether to print each evaluation step or not.
    * @return The updated environment after evaluating the block of statements.
    */
-  def eval_bl(bl: Block, env: Env, printSteps: Boolean = false): Env = bl match {
-    case Nil => env
-    case s :: bl =>
-     eval_bl(bl, eval_stmt(s, env, printSteps), printSteps)
-  }
+  def eval_bl(bl: Block, env: Env, printSteps: Boolean = false): Env =
+    bl.foldLeft(env)((current, s) => eval_stmt(s, current, printSteps))
 
   /**
    * Evaluates the given block of code in the specified environment.

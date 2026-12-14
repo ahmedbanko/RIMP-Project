@@ -39,6 +39,7 @@ object RIMP {
          } catch {
            case e: java.util.NoSuchElementException => println("Syntax error: the program code is not formed correctly")
            case e: Exception => println(e)
+           case _: StackOverflowError => println("Error: the program is too deeply nested to run")
          }
 
        }
@@ -163,20 +164,26 @@ object RIMP {
 
      /**
       * Reads the contents of the specified RIMP file and returns them as a string.
-      * @param name the name of the file to read
+      * The file is looked up on disk first (relative to the current directory), with
+      * the ".rimp" extension added if it is missing. If no such file exists, the
+      * bundled example programs (e.g. EX1) are searched.
+      *
+      * @param name the name or path of the file to read
       * @return the contents of the file as a string, or an error message if the file cannot be read
       */
      def readFile(name: String): String = {
-       val filename = s"$name.rimp"
+       val filename = if (name.endsWith(".rimp")) name else s"$name.rimp"
+       val file = new java.io.File(filename)
        try {
-         val source = Source.fromResource(filename)
-         val output = source.mkString
-         source.close()
+         val source =
+           if (file.isFile) Source.fromFile(file)
+           else Source.fromResource(filename)
+         val output = try source.mkString finally source.close()
          if (output.isEmpty) "_Error reading file: file is empty"
          else output
        } catch {
-         case ex: Exception =>
-           s"_Error reading file: file ${filename} not found"
+         case _: Exception =>
+           s"_Error reading file: file $filename not found"
        }
      }
    }

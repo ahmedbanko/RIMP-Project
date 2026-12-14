@@ -24,6 +24,7 @@ class Parser extends Tokenizer {
   // counters used to generate unique IDs for while loops and if statements
   var while_count: Int = 0
   var if_count: Int = 0
+  var index_count: Int = 0
 
   /**
    * Generates a unique identifier string for a while loop, by incrementing the counter and
@@ -45,6 +46,18 @@ class Parser extends Tokenizer {
   def ifID(): String = {
     if_count += 1
     s"_if$if_count"
+  }
+
+  /**
+   * Generates a unique identifier string for a variable that stores the index
+   * used by an array update, by incrementing the counter and appending
+   * the current value to a constant prefix "_ix".
+   *
+   * @return A string representing the unique identifier for the index variable.
+   */
+  def indexID(): String = {
+    index_count += 1
+    s"_ix$index_count"
   }
 
   /**
@@ -109,6 +122,30 @@ class Parser extends Tokenizer {
                                   f: T => S) extends Parser[I, S] {
     def parse(in: I): Set[(S, I)] = for ((hd, tl) <- p.parse(in)) yield (f(hd), tl)
   }
+
+  /**
+   * A parser that consumes no input and always succeeds with the given value.
+   *
+   * @tparam T The type of the returned value.
+   * @param v The value to return.
+   */
+  class SuccessParser[T](v: T) extends Parser[Tokens, T] {
+    def parse(in: Tokens): Set[(T, Tokens)] = Set((v, in))
+  }
+
+  /**
+   * Returns a parser that applies the given parser zero or more times and
+   * collects the results in a list. Every possible number of repetitions is
+   * returned, which lets the enclosing parser decide where the sequence ends.
+   *
+   * @param p The parser to repeat.
+   * @tparam T The type of the elements parsed by 'p'.
+   * @return A parser returning the list of parsed elements.
+   */
+  def rep[T](p: => Parser[Tokens, T]): Parser[Tokens, List[T]] =
+    new AltParser[Tokens, List[T]](
+      new MapParser[Tokens, T ~ List[T], List[T]](new SeqParser[Tokens, T, List[T]](p, rep(p)), { case x ~ xs => x :: xs }),
+      new SuccessParser[List[T]](Nil))
 
   /**
    * A case class that represents a parser for a specific token string.
@@ -273,15 +310,20 @@ class Parser extends Tokenizer {
 
   case class Bop(o: String, a1: AExp, a2: AExp) extends BExp
   case class Not(b: BExp) extends BExp
+  case class And(b1: BExp, b2: BExp) extends BExp
+  case class Or(b1: BExp, b2: BExp) extends BExp
 
   // arithmetic expressions
+  // Binary operators are parsed as a first operand followed by a sequence of
+  // (operator, operand) pairs, which are then folded from the left so that
+  // operators of the same precedence are left-associative, e.g. 10 - 3 - 2 = 5.
+  lazy val AddOp: Parser[Tokens, String] = (p"+" || p"-").map[String] { case T_OP(o) => o }
+  lazy val MulOp: Parser[Tokens, String] = (p"*" || p"/" || p"%").map[String] { case T_OP(o) => o }
+
   lazy val AExp: Parser[Tokens, AExp] =
-    (Te ~ p"+" ~ AExp).map[AExp] { case x ~ _ ~ z => Aop("+", x, z) } ||
-      (Te ~ p"-" ~ AExp).map[AExp] { case x ~ _ ~ z => Aop("-", x, z) } || Te
+    (Te ~ rep(AddOp ~ Te)).map[AExp] { case x ~ rest => rest.foldLeft(x) { case (l, o ~ r) => Aop(o, l, r) } }
   lazy val Te: Parser[Tokens, AExp] =
-    (Fa ~ p"*" ~ Te).map[AExp] { case x ~ _ ~ z => Aop("*", x, z) } ||
-      (Fa ~ p"/" ~ Te).map[AExp] { case x ~ _ ~ z => Aop("/", x, z) } ||
-      (Fa ~ p"%" ~ Te).map[AExp] { case x ~ _ ~ z => Aop("%", x, z) } || Fa
+    (Fa ~ rep(MulOp ~ Fa)).map[AExp] { case x ~ rest => rest.foldLeft(x) { case (l, o ~ r) => Aop(o, l, r) } }
   lazy val Fa: Parser[Tokens, AExp] =
     (p"(" ~ AExp ~ p")").map { case _ ~ y ~ _ => y } ||
       (IdParser ~ p"[" ~ AExp ~ p"]").map { case id ~ _ ~ index ~ _ => ArrayVar(id, index) } ||
@@ -297,15 +339,17 @@ class Parser extends Tokenizer {
       AExp.map(x => Array(x))
 
 
-  // boolean expressions with some simple nesting
+  // boolean expressions: "||" binds weaker than "&&", which binds weaker than "~"
+  lazy val CmpOp: Parser[Tokens, String] =
+    (p"=" || p"!=" || p"<" || p">" || p">=" || p"<=").map[String] { case T_OP(o) => o }
+
   lazy val BExp: Parser[Tokens, BExp] =
-    (AExp ~ p"=" ~ AExp).map[BExp] { case x ~ _ ~ z => Bop("=", x, z) } ||
-      (AExp ~ p"!=" ~ AExp).map[BExp] { case x ~ _ ~ z => Bop("!=", x, z) } ||
-      (AExp ~ p"<" ~ AExp).map[BExp] { case x ~ _ ~ z => Bop("<", x, z) } ||
-      (AExp ~ p">" ~ AExp).map[BExp] { case x ~ _ ~ z => Bop(">", x, z) } ||
-      (AExp ~ p">=" ~ AExp).map[BExp] { case x ~ _ ~ z => Bop(">=", x, z) } ||
-      (AExp ~ p"<=" ~ AExp).map[BExp] { case x ~ _ ~ z => Bop("<=", x, z) } ||
-      (p"~" ~ BExp).map[BExp] { case _ ~ x => Not(x) } ||
+    (BTerm ~ rep(p"||" ~ BTerm)).map[BExp] { case x ~ rest => rest.foldLeft(x) { case (l, _ ~ r) => Or(l, r) } }
+  lazy val BTerm: Parser[Tokens, BExp] =
+    (BFactor ~ rep(p"&&" ~ BFactor)).map[BExp] { case x ~ rest => rest.foldLeft(x) { case (l, _ ~ r) => And(l, r) } }
+  lazy val BFactor: Parser[Tokens, BExp] =
+    (AExp ~ CmpOp ~ AExp).map[BExp] { case x ~ o ~ z => Bop(o, x, z) } ||
+      (p"~" ~ BFactor).map[BExp] { case _ ~ x => Not(x) } ||
       (p"(" ~ BExp ~ p")").map[BExp] { case _ ~ x ~ _ => x }
 
 
@@ -326,8 +370,7 @@ class Parser extends Tokenizer {
 
   // statements
   lazy val Stmts: Parser[Tokens, Block] =
-    (Stmt ~ SEMIParser ~ Stmts).map[Block] { case x ~ _ ~ z => x :: z } ||
-      Stmt.map { s => List(s) }
+    (Stmt ~ rep(SEMIParser ~ Stmt)).map[Block] { case x ~ rest => x :: rest.map { case _ ~ s => s } }
 
 
   // blocks (enclosed in curly braces)
@@ -369,7 +412,26 @@ class Parser extends Tokenizer {
     case If(b, bl1, bl2, ob, id) :: tail =>
       val out = (Assign(id, Num(0)) ::output) :+ If(b, addVars(bl1):+Assign(id, Num(1)), addVars(bl2):+Assign(id, Num(0)), ob, id)
       addVars(tail, out)
+    case UpdateArrIndex(id, index, newVal) :: tail if mentionsArray(index, id) =>
+      // The index is computed from the array that is being updated, so it would
+      // evaluate differently during backward execution. Store it in a hidden
+      // variable first so that the reverse statement uses the same index.
+      val ix = indexID()
+      addVars(tail, output :+ Assign(ix, index) :+ UpdateArrIndex(id, Var(ix), newVal))
     case hd::tail => addVars(tail, output:+hd)
+  }
+
+  /**
+   * Returns true if the given arithmetic expression reads from the array with the given identifier.
+   *
+   * @param a  The arithmetic expression to inspect.
+   * @param id The identifier of the array.
+   * @return true if the expression reads from the array, false otherwise.
+   */
+  def mentionsArray(a: AExp, id: String): Boolean = a match {
+    case ArrayVar(arr, index) => arr == id || mentionsArray(index, id)
+    case Aop(_, a1, a2) => mentionsArray(a1, id) || mentionsArray(a2, id)
+    case _ => false
   }
 
   /**
@@ -384,10 +446,12 @@ class Parser extends Tokenizer {
     // Inject unique IDs to while-loops and if statements.
     val p_with_ids = injectIds(p)
 
+    // Add variable declarations necessary for reverse evaluation, to the statement list.
+    val out = addVars(p_with_ids)
+
     // Reset the variable counters after each parse.
     resetCounters()
-    // Add variable declarations necessary for reverse evaluation, to the statement list.
-    addVars(p_with_ids)
+    out
   }
 
 
@@ -406,19 +470,15 @@ class Parser extends Tokenizer {
     case RevAssignArr(id, values) => AssignArr(id, values)
     case RevAssignNewArrWithSize(id, size) => AssignNewArrWithSize(id, size)
     case RevUpdateArrIndex(id, index, newValue) => UpdateArrIndex(id, index, newValue)
+    // A statement is in its forward form exactly when its condition is the
+    // original condition; otherwise it has already been reversed.
     case If(b, bl1, bl2, ob, id) =>
-      if(b.toString.contains("_if")){
-        If(ob, revAST(bl1), revAST(bl2), ob, id)
-      }else{
-        If(Bop("=", Var(id), Num(1)), revAST(bl1), revAST(bl2), ob, id)
-      }
+      if (b == ob) If(Bop("=", Var(id), Num(1)), revAST(bl1), revAST(bl2), ob, id)
+      else If(ob, revAST(bl1), revAST(bl2), ob, id)
 
     case While(b, bl, ob, id) =>
-      if(b.toString.contains("_k")){
-        While(ob, revAST(bl), ob, id)
-      }else {
-        While(Bop(">", Var(id), Num(0)), revAST(bl), ob, id)
-      }
+      if (b == ob) While(Bop(">", Var(id), Num(0)), revAST(bl), ob, id)
+      else While(ob, revAST(bl), ob, id)
     case _ => stmt
   }
 
@@ -441,13 +501,13 @@ class Parser extends Tokenizer {
    * @param stmt The statement to be converted.
    * @return A String containing the equivalent code in RIMP.
    */
-  private def stmt2code(stmt: Exp): String = stmt match {
+  def stmt2code(stmt: Exp): String = stmt match {
     case Skip => "skip"
     case If(a, bl1, bl2, ob, if_id) =>
-      val ifId = if_id.tail(2)
+      val ifId = if_id.stripPrefix("_if")
       s"if-$ifId ${stmt2code(a)} then {\n${bl1.map(x => stmt2code(x)).mkString(";\n")}\n} else {\n${bl2.map(x => stmt2code(x)).mkString(";\n")}\n}"
     case While(b, bl, ob, id) =>
-      val whileId = id.tail.tail
+      val whileId = id.stripPrefix("_k")
       s"\nwhile-$whileId ${stmt2code(b)} do {\n${bl.map(x => stmt2code(x)).mkString(";\n")}\n}"
     case Assign(s, a) => s"$s := ${stmt2code(a)}"
     case AssignArr(id, values) => s"$id := ${values.map(stmt2code).mkString("[", ", ", "]")}"
@@ -460,9 +520,25 @@ class Parser extends Tokenizer {
     case RevUpdateArrIndex(id, index, newVal) => s"$id[${stmt2code(index)}] =: ${stmt2code(newVal)}"
     case Var(s) => s"!$s"
     case Num(i) => s"$i"
-    case Aop(o, a1, a2) => s"${stmt2code(a1)} $o ${stmt2code(a2)}"
+    case Aop(o, a1, a2) =>
+      // Add parentheses only where they are needed to keep the meaning of the expression.
+      val left = if (precedence(a1) < precedence(o)) s"(${stmt2code(a1)})" else stmt2code(a1)
+      val right = if (precedence(a2) <= precedence(o)) s"(${stmt2code(a2)})" else stmt2code(a2)
+      s"$left $o $right"
     case Bop(o, a1, a2) => s"(${stmt2code(a1)} $o ${stmt2code(a2)})"
     case Not(b) => s"~${stmt2code(b)}"
+    case And(b1, b2) => s"(${stmt2code(b1)} && ${stmt2code(b2)})"
+    case Or(b1, b2) => s"(${stmt2code(b1)} || ${stmt2code(b2)})"
+  }
+
+  private def precedence(o: String): Int = o match {
+    case "+" | "-" => 1
+    case _ => 2
+  }
+
+  private def precedence(a: AExp): Int = a match {
+    case Aop(o, _, _) => precedence(o)
+    case _ => 3
   }
 
   /**
@@ -520,10 +596,11 @@ class Parser extends Tokenizer {
   }
 
   /**
-   * Resets while_count and if_count variables to zero.
+   * Resets while_count, if_count and index_count variables to zero.
    */
   def resetCounters(): Unit = {
      while_count = 0
      if_count = 0
+     index_count = 0
   }
 }

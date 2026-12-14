@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RIMP Playground</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --text: #1c2430; --muted: #5d6877; --border: #dde1e7;
+    --accent: #2f6fdf; --fwd: #2f6fdf; --bwd: #d9822b; --changed: #fff3c4; --changed-text: #6b4e00;
+    --error-bg: #fdecec; --error-text: #a32020; --code-bg: #f1f3f6; --chip: #eef1f5;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14171c; --panel: #1c2027; --text: #e4e8ee; --muted: #98a2b0; --border: #2e343d;
+      --accent: #6b9cf2; --fwd: #6b9cf2; --bwd: #e7a15b; --changed: #4a3d12; --changed-text: #ffe39a;
+      --error-bg: #3a1c1c; --error-text: #ff9b9b; --code-bg: #232831; --chip: #262c35;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  code, pre, textarea, .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 13.5px; }
+  header { padding: 18px 24px 6px; }
+  header h1 { margin: 0; font-size: 20px; }
+  header p { margin: 4px 0 0; color: var(--muted); max-width: 70ch; }
+  main { display: grid; grid-template-columns: minmax(320px, 5fr) 7fr; gap: 16px; padding: 12px 24px 24px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px; min-width: 0; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  select, button { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--border);
+                   border-radius: 7px; padding: 6px 10px; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button:disabled { opacity: .45; cursor: default; }
+  textarea { width: 100%; min-height: 340px; margin-top: 10px; padding: 10px; resize: vertical; color: var(--text);
+             background: var(--code-bg); border: 1px solid var(--border); border-radius: 8px; tab-size: 2; }
+  .hint { color: var(--muted); font-size: 13px; margin-top: 6px; }
+  .error { background: var(--error-bg); color: var(--error-text); padding: 9px 11px; border-radius: 8px; margin-top: 10px; }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin: -4px 0 12px; }
+  .tabs button { border: none; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 6px 10px; color: var(--muted); }
+  .tabs button.active { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+  .controls { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: center; }
+  input[type=range] { width: 100%; height: 8px; border-radius: 4px; appearance: none; -webkit-appearance: none; outline-offset: 4px; }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%;
+      background: var(--panel); border: 2px solid var(--text); cursor: pointer; }
+  input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: var(--panel); border: 2px solid var(--text); }
+  .legend { display: flex; gap: 14px; font-size: 13px; color: var(--muted); margin-top: 6px; }
+  .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; background: var(--c); }
+  .status { margin: 12px 0 8px; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+  .badge { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 99px; color: #fff; }
+  .stmt { background: var(--code-bg); padding: 7px 10px; border-radius: 7px; white-space: pre-wrap; flex: 1; min-width: 200px; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+  td { padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  tr.hidden-var td:first-child { color: var(--muted); }
+  td.value { font-weight: 600; white-space: nowrap; }
+  .changed { background: var(--changed); color: var(--changed-text); border-radius: 4px; padding: 0 4px; }
+  .chips { display: flex; gap: 4px; flex-wrap: wrap; }
+  .chip { background: var(--chip); border-radius: 5px; padding: 1px 6px; }
+  .chip:first-child { outline: 1.5px solid var(--accent); }
+  .more { color: var(--muted); font-size: 12.5px; align-self: center; }
+  .cells { display: flex; gap: 3px; flex-wrap: wrap; }
+  .cell { min-width: 28px; text-align: center; border: 1px solid var(--border); border-radius: 4px; padding: 1px 4px; }
+  .cell small { display: block; color: var(--muted); font-size: 10.5px; font-weight: 400; }
+  pre.code { background: var(--code-bg); padding: 12px; border-radius: 8px; overflow: auto; margin: 0; }
+  label.toggle { font-size: 13.5px; color: var(--muted); display: inline-flex; gap: 6px; align-items: center; }
+  .empty { color: var(--muted); padding: 10px 0; }
+  .ref h3 { font-size: 14px; margin: 14px 0 6px; }
+  .ref p { margin: 4px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>RIMP Playground</h1>
+  <p>RIMP is a reversible imperative language: every assignment keeps the variable's previous values, so a program
+    can run backwards to its starting state. Run a program, then drag the slider to move forwards and backwards through it.</p>
+</header>
+
+<main>
+  <section class="panel" aria-label="Program">
+    <div class="row">
+      <select id="examples" aria-label="Example programs"></select>
+      <button class="primary" id="run" title="Run (Ctrl+Enter)">Run</button>
+    </div>
+    <textarea id="code" spellcheck="false" aria-label="RIMP source code"></textarea>
+    <div class="hint">Ctrl+Enter to run. ← and → step through the timeline when the editor is not focused.</div>
+    <div id="error" class="error" hidden></div>
+  </section>
+
+  <section class="panel" aria-label="Results">
+    <div class="tabs" role="tablist">
+      <button class="active" data-tab="timeline" role="tab">Timeline</button>
+      <button data-tab="translated" role="tab">Translated</button>
+      <button data-tab="inverted" role="tab">Inverted</button>
+      <button data-tab="syntax" role="tab">Syntax</button>
+    </div>
+
+    <div data-pane="timeline">
+      <div class="controls">
+        <div class="row">
+          <button id="first" title="Start" aria-label="Go to start">⏮</button>
+          <button id="prev" title="Step back" aria-label="Step back">◀</button>
+          <button id="next" title="Step forward" aria-label="Step forward">▶</button>
+          <button id="last" title="End" aria-label="Go to end">⏭</button>
+        </div>
+        <input type="range" id="slider" min="0" max="0" value="0" aria-label="Execution step">
+      </div>
+      <div class="legend">
+        <span style="--c: var(--fwd)">forward execution</span>
+        <span style="--c: var(--bwd)">backward execution (the inverted program)</span>
+      </div>
+      <div class="status">
+        <span id="phase" class="badge"></span>
+        <span id="stepLabel" class="mono"></span>
+        <code id="stmt" class="stmt"></code>
+      </div>
+      <div class="row" style="justify-content: flex-end; margin-bottom: 4px;">
+        <label class="toggle"><input type="checkbox" id="showHidden" checked> show helper variables (_k, _if, _ix)</label>
+      </div>
+      <div id="vars"></div>
+    </div>
+
+    <div data-pane="translated" hidden>
+      <p class="hint" style="margin-top:0">The program with the helper variables RIMP adds so it can be reversed:
+        a counter <code>_k</code> per loop, a branch flag <code>_if</code> per if-statement, and <code>_ix</code> for
+        array indexes that read the same array.</p>
+      <pre class="code" id="translated"></pre>
+    </div>
+    <div data-pane="inverted" hidden>
+      <p class="hint" style="margin-top:0">The program that runs backwards. <code>x =: E</code> restores the value
+        <code>x</code> had before the matching <code>x := E</code>.</p>
+      <pre class="code" id="inverted"></pre>
+    </div>
+    <div data-pane="syntax" hidden class="ref">
+      <h3>Variables</h3>
+      <p><code>x := E</code> assigns; <code>!x</code> reads. Variables hold integers. Write negative numbers without a space: <code>-3</code>.</p>
+      <h3>Arithmetic</h3>
+      <p><code>+ - * / %</code>, with the usual precedence; brackets group.</p>
+      <h3>Conditions</h3>
+      <p><code>= != &lt; &gt; &lt;= &gt;=</code>, combined with <code>&amp;&amp;</code>, <code>||</code> and <code>~</code> (not).</p>
+      <h3>Control flow</h3>
+      <p><code>if B then C1 else C2</code> and <code>while B do C</code>. Several commands go in <code>{ … }</code>, separated by <code>;</code>
+        (no <code>;</code> after the last one). <code>skip</code> does nothing.</p>
+      <h3>Arrays</h3>
+      <p><code>a := |n|</code> creates n zeros; <code>a := [1, 2, 3]</code> lists values; <code>a[i]</code> reads; <code>a[i] := E</code> updates.</p>
+    </div>
+  </section>
+</main>
+
+<script src="rimp.js"></script>
+<script>
+const EXAMPLES = [
+  ["Factorial", "fact := 1;\nn := 3;\nwhile (!n > 0) do {\n    fact := !n * !fact;\n    n := !n - 1\n}"],
+  ["Greatest common divisor", "a := 49;\nb := 28;\nwhile ~(!a = !b) do\n    if !a > !b\n    then a := !a - !b\n    else b := !b - !a"],
+  ["Collatz sequence", "x := 12;\nwhile !x > 1 do {\n  r := !x;\n  while !r > 1 do {\n      r := !r - 2\n      };\n  if !r = 0\n  then x := !x / 2\n  else x := 3 * !x + 1\n}"],
+  ["Prime test", "x := 13;\nfactor := 2;\nisprime := 1;\nlimit := !x / 2 + 1;\nwhile !factor < !limit do {\n  r := !x;\n  (while !r > !factor - 1 do\n      r := !r - !factor);\n  (if !r = 0 then isprime := 0 else skip);\n  factor := !factor + 1\n}"],
+  ["Fibonacci", "n := 10;\na := 1;\nb := 1;\ni := 0;\nwhile !i < !n do {\n  tmp := !a;\n  a := !b;\n  b := !tmp + !a;\n  i := !i + 1\n}"],
+  ["Fill and read an array", "arr := |10|;\ni := 0;\nwhile (!i < 10) do {\n    arr[!i] := !i;\n    i := !i + 1\n};\nii := 0;\nwhile (!ii < 10) do {\n    x := arr[!ii];\n    ii := !ii + 1\n}"],
+  ["Reverse an array", "arr := [1, 2, 3, 4, 5];\narr_len := 5;\nleft := 0;\nright := !arr_len - 1;\nwhile(!left < !right) do {\n    tmp_left := arr[!left];\n    tmp_right := arr[!right];\n    arr[!right] := !tmp_left;\n    arr[!left] := !tmp_right;\n    left := !left + 1;\n    right := !right - 1\n}"],
+  ["Bubble sort", "a := [5, 1, 4, 2, 3];\nn := 5;\ni := 0;\nwhile !i < !n - 1 do {\n  j := 0;\n  while !j < !n - 1 - !i do {\n    if a[!j] > a[!j + 1] then {\n      t := a[!j];\n      a[!j] := a[!j + 1];\n      a[!j + 1] := !t\n    } else skip;\n    j := !j + 1\n  };\n  i := !i + 1\n}"],
+  ["Count values in a range", "a := [3, 8, 1, 6, 9, 4];\ni := 0;\ncount := 0;\nwhile !i < 6 do {\n  if a[!i] >= 3 && a[!i] <= 6 then count := !count + 1 else skip;\n  i := !i + 1\n}"],
+];
+const MAX_STEPS = 20000;
+
+const $ = id => document.getElementById(id);
+const code = $("code"), slider = $("slider");
+let result = null;
+
+EXAMPLES.forEach(([name], i) => $("examples").add(new Option(name, i)));
+$("examples").onchange = () => { code.value = EXAMPLES[$("examples").value][1]; run(); };
+
+function run() {
+  result = RIMP.run(code.value, MAX_STEPS);
+  $("error").hidden = !result.error;
+  $("error").textContent = result.error || "";
+  $("translated").textContent = result.translated || "";
+  $("inverted").textContent = result.inverted || "";
+  const n = result.steps.length;
+  slider.max = Math.max(0, n - 1);
+  const fwdEnd = n > 1 ? (result.forwardSteps / (n - 1)) * 100 : 100;
+  slider.style.background =
+    `linear-gradient(to right, var(--fwd) 0 ${fwdEnd}%, var(--bwd) ${fwdEnd}% 100%)`;
+  show(Math.min(result.forwardSteps, n - 1));
+}
+
+function show(i) {
+  const steps = result ? result.steps : [];
+  if (!steps.length) { $("vars").innerHTML = '<p class="empty">Nothing to show.</p>'; return; }
+  i = Math.max(0, Math.min(i, steps.length - 1));
+  slider.value = i;
+  const step = steps[i], prev = i > 0 ? steps[i - 1] : null;
+  const phase = $("phase");
+  phase.textContent = step.phase === "backward" ? "backward" : step.phase === "start" ? "start" : "forward";
+  phase.style.background = step.phase === "backward" ? "var(--bwd)" : step.phase === "start" ? "var(--muted)" : "var(--fwd)";
+  $("stepLabel").textContent = `step ${i} of ${steps.length - 1}`;
+  $("stmt").textContent = step.stmt || "(before the program runs)";
+  $("first").disabled = $("prev").disabled = i === 0;
+  $("last").disabled = $("next").disabled = i === steps.length - 1;
+
+  const before = {};
+  if (prev) prev.vars.forEach(v => before[v.name] = v);
+  const vars = step.vars.filter(v => $("showHidden").checked || !v.hidden);
+  if (!vars.length) { $("vars").innerHTML = '<p class="empty">No variables yet.</p>'; return; }
+
+  const rows = vars.map(v => {
+    const old = before[v.name];
+    const changed = !old || old.value !== v.value || old.depth !== v.depth;
+    let value, history;
+    if (v.kind === "array") {
+      value = `<div class="cells">${v.cells.map((c, k) => {
+        const diff = old && old.cells && old.cells[k] !== c;
+        return `<span class="cell${diff ? " changed" : ""}">${c}<small>${k}</small></span>`;
+      }).join("")}</div>`;
+      history = `<span class="more">${v.depth} version${v.depth === 1 ? "" : "s"} stored</span>`;
+    } else {
+      value = `<span class="${changed ? "changed" : ""}">${v.value}</span>`;
+      const extra = v.depth + 1 - v.stack.length;
+      history = `<div class="chips">${v.stack.map(x => `<span class="chip">${x}</span>`).join("")}` +
+                (extra > 0 ? `<span class="more">+${extra} older</span>` : "") + `</div>`;
+    }
+    return `<tr class="${v.hidden ? "hidden-var" : ""}"><td class="mono">${v.name}</td>` +
+           `<td class="value mono">${value}</td><td class="mono">${history}</td></tr>`;
+  }).join("");
+  $("vars").innerHTML = `<table><thead><tr><th>Variable</th><th>Value</th>` +
+    `<th>Stored history (newest first)</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+slider.oninput = () => show(+slider.value);
+$("first").onclick = () => show(0);
+$("prev").onclick = () => show(+slider.value - 1);
+$("next").onclick = () => show(+slider.value + 1);
+$("last").onclick = () => show(+slider.max);
+$("showHidden").onchange = () => show(+slider.value);
+$("run").onclick = run;
+code.addEventListener("keydown", e => {
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); run(); }
+});
+document.addEventListener("keydown", e => {
+  if (e.target === code || e.target === slider || e.target.tagName === "SELECT") return;
+  if (e.key === "ArrowLeft") show(+slider.value - 1);
+  if (e.key === "ArrowRight") show(+slider.value + 1);
+});
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("active", x === b));
+  document.querySelectorAll("[data-pane]").forEach(p => p.hidden = p.dataset.pane !== b.dataset.tab);
+});
+
+code.value = EXAMPLES[0][1];
+run();
+</script>
+</body>
+</html>

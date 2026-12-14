@@ -309,7 +309,7 @@ class Lexer {
    * RIMP grammar represented as regular expressions.
    */
   val KEYWORD: Rexp = "skip" | "while" | "do" | "if" | "then" | "else"
-  val OP: Rexp = "+" | "-" | "*" | "%" | "/" | "=" | "!=" | ">" | "<" | "<=" | ">=" | ":=" | "!" | "~"
+  val OP: Rexp = "+" | "-" | "*" | "%" | "/" | "=" | "!=" | ">" | "<" | "<=" | ">=" | ":=" | "!" | "~" | "&&" | "||"
   val alphabet: String = ('A' to 'Z').toList.mkString ++ ('a' to 'z').toList.mkString
   val LETTER: Rexp = RANGE(alphabet.toSet)
   val WHITESPACE: Rexp = PLUS(" " | "\n" | "\t" | "\r")

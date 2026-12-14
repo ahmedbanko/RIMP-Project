@@ -70,10 +70,37 @@ class RVar {
    * @return The string representation of the stack.
    */
   override def toString: String = {
-    if (stackSize > 1)
-    s"(${root.value}, +(${root.left.get.toString}, ${root.right.get.toString}))"
-    else if (stackSize == 1)s"(0, +(0, 0))"
-    else "None"
+    // Walk down the chain of previous values iteratively, so that variables
+    // with a long history do not overflow the call stack.
+    val differences = List.newBuilder[Int]
+    var node = root
+    while (!node.isTerminal) {
+      differences += node.left.get.value
+      node = node.right.get
+    }
+    val diffs = differences.result()
+    val sb = new StringBuilder(s"(${root.value}, ")
+    diffs.foreach(d => sb.append(s"+($d, "))
+    sb.append("+(0, 0)")
+    sb.append(")" * diffs.length)
+    sb.append(")")
+    sb.toString
+  }
+
+  /**
+   * Returns all values held by this variable, from the latest value back to the initial 0.
+   *
+   * @return The list of values, newest first.
+   */
+  def history: List[Int] = {
+    val values = List.newBuilder[Int]
+    var node = root
+    values += node.value
+    while (!node.isTerminal) {
+      node = node.right.get
+      values += node.value
+    }
+    values.result()
   }
 
   /**
